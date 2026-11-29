@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import os
+import pwd
 import sys
 from pathlib import Path
 
@@ -44,8 +45,19 @@ def load_secrets(secrets_dir: Path = SECRETS_DIR, environ: dict[str, str] | None
         environ[name] = value
 
 
+def drop_privileges_if_root() -> None:
+    if os.geteuid() != 0:
+        return
+
+    pw = pwd.getpwnam("opencode")
+    os.setgroups([])
+    os.setgid(pw.pw_gid)
+    os.setuid(pw.pw_uid)
+
+
 def bootstrap(args: list[str], execvp=os.execvp) -> None:
     load_secrets()
+    drop_privileges_if_root()
     execvp("opencode", ["opencode", *args])
 
 

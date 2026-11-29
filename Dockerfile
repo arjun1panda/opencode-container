@@ -68,24 +68,22 @@ RUN export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_prox
     jq \
     && rm -rf /var/lib/apt/lists/*
 
-# Uses local nodesource-repo.gpg.key if present in build context, otherwise fetches it
 RUN --mount=type=bind,source=.,target=/build-context,ro \
     export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" no_proxy="${no_proxy:-${NO_PROXY:-}}"; \
     mkdir -p /etc/apt/keyrings && \
     if [ -s /build-context/nodesource-repo.gpg.key ]; then \
       cp /build-context/nodesource-repo.gpg.key /tmp/nodesource-repo.gpg.key; \
     else \
-      curl -fsSL https://nodesource.com -o /tmp/nodesource-repo.gpg.key; \
+      curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource-repo.gpg.key; \
     fi && \
     test "$(gpg --show-keys --with-colons --fingerprint /tmp/nodesource-repo.gpg.key | awk -F: '$1 == "fpr" { print $10; exit }')" = "6F71F525282841EEDAF851B42F59B5F99B1BE0B4" && \
     gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg /tmp/nodesource-repo.gpg.key && \
     rm -f /tmp/nodesource-repo.gpg.key && \
-    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://nodesource.com{NODE_MAJOR}.x nodistro main" > /etc/apt/sources.list.d/nodesource.list && \
+    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" > /etc/apt/sources.list.d/nodesource.list && \
     apt-get update && apt-get install --no-install-recommends -y nodejs && \
     npm install --global --no-audit --no-fund npm@12.0.2 && \
     rm -rf /var/lib/apt/lists/*
 
-# Future-proof OpenCode installation via npm registry (verifies npm registry signatures/shasums automatically)
 RUN export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" no_proxy="${no_proxy:-${NO_PROXY:-}}"; \
     echo "Installing OpenCode version: ${OPENCODE_VERSION}" && \
     ARCH="$(dpkg --print-architecture)" && \
