@@ -167,5 +167,5 @@ COPY --chmod=0755 bootstrap.py /usr/local/bin/bootstrap.py
 
 USER ${USER_UID}:${USER_GID}
 
-ENTRYPOINT ["/usr/bin/python3", "/usr/bin/bootstrap.py"]
+ENTRYPOINT ["/usr/bin/python3", "/usr/local/bin/bootstrap.py"]
 
