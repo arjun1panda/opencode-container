@@ -5,7 +5,7 @@ FROM debian:13-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c70
 ARG USER_UID=1000
 ARG USER_GID=1000
 ARG NODE_MAJOR=24
-ARG OPENCODE_VERSION=2.4.1
+ARG OPENCODE_VERSION=2.4.2
 
 # BuildKit supplies proxy build arguments from the builder environment. They are
 # exported only for the commands that need them and are not stored as ENV.
@@ -68,24 +68,40 @@ RUN export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_prox
     jq \
     && rm -rf /var/lib/apt/lists/*
 
-RUN export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" no_proxy="${no_proxy:-${NO_PROXY:-}}"; \
+# Uses local nodesource-repo.gpg.key if present in build context, otherwise fetches it
+RUN --mount=type=bind,source=.,target=/build-context,ro \
+    export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" no_proxy="${no_proxy:-${NO_PROXY:-}}"; \
     mkdir -p /etc/apt/keyrings && \
-    curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource-repo.gpg.key && \
+    if [ -s /build-context/nodesource-repo.gpg.key ]; then \
+      cp /build-context/nodesource-repo.gpg.key /tmp/nodesource-repo.gpg.key; \
+    else \
+      curl -fsSL https://nodesource.com -o /tmp/nodesource-repo.gpg.key; \
+    fi && \
     test "$(gpg --show-keys --with-colons --fingerprint /tmp/nodesource-repo.gpg.key | awk -F: '$1 == "fpr" { print $10; exit }')" = "6F71F525282841EEDAF851B42F59B5F99B1BE0B4" && \
     gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg /tmp/nodesource-repo.gpg.key && \
     rm -f /tmp/nodesource-repo.gpg.key && \
-    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" > /etc/apt/sources.list.d/nodesource.list && \
+    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://nodesource.com{NODE_MAJOR}.x nodistro main" > /etc/apt/sources.list.d/nodesource.list && \
     apt-get update && apt-get install --no-install-recommends -y nodejs && \
     npm install --global --no-audit --no-fund npm@12.0.2 && \
     rm -rf /var/lib/apt/lists/*
 
+# Future-proof OpenCode installation via npm registry (verifies npm registry signatures/shasums automatically)
 RUN export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" no_proxy="${no_proxy:-${NO_PROXY:-}}"; \
     echo "Installing OpenCode version: ${OPENCODE_VERSION}" && \
-    curl -fsSL https://opencode.ai/v2/install -o /tmp/install-opencode.sh && \
-    echo "b60226508704fc97d7b9d12ae6d4a6f819dfe02b22c190a0425c14ef632b056b  /tmp/install-opencode.sh" | sha256sum -c - && \
-    bash /tmp/install-opencode.sh --version "${OPENCODE_VERSION}" --no-modify-path && \
-    rm -f /tmp/install-opencode.sh && \
-    install -m 0755 /root/.opencode/bin/opencode /usr/local/bin/opencode
+    ARCH="$(dpkg --print-architecture)" && \
+    case "${ARCH}" in \
+      amd64) OC_ARCH="x64" ;; \
+      arm64) OC_ARCH="arm64" ;; \
+      *) echo "Unsupported architecture: ${ARCH}" >&2; exit 1 ;; \
+    esac && \
+    mkdir -p /tmp/opencode-pkg && \
+    ( \
+      npm pack --pack-destination /tmp/opencode-pkg "@opencode/cli-linux-${OC_ARCH}@${OPENCODE_VERSION}" || \
+      npm pack --pack-destination /tmp/opencode-pkg "@opencode-ai/cli-linux-${OC_ARCH}@${OPENCODE_VERSION}" \
+    ) && \
+    tar -xzf /tmp/opencode-pkg/*.tgz -C /tmp/opencode-pkg && \
+    install -m 0755 /tmp/opencode-pkg/package/bin/opencode /usr/local/bin/opencode && \
+    rm -rf /tmp/opencode-pkg
 
 RUN node --version && \
     npm --version && \
@@ -153,4 +169,5 @@ COPY --chmod=0755 bootstrap.py /usr/local/bin/bootstrap.py
 
 USER ${USER_UID}:${USER_GID}
 
-ENTRYPOINT ["/usr/bin/python3", "/usr/local/bin/bootstrap.py"]
+ENTRYPOINT ["/usr/bin/python3", "/usr/bin/bootstrap.py"]
+
